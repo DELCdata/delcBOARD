@@ -6433,6 +6433,36 @@ document.head.insertAdjacentHTML('beforeend', `<style id="p37">
 .modal.ho-editing .wz-foot{display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap}
 </style>`);
 
+/* ---------- p38 (2026-12-10): email the lead director when the Office sends a date, and open it from the email (?dr=<id>) ---------- */
+(function () { try { const v = PARAMS.get('dr'); if (v) sessionStorage.setItem('board_dr', v); } catch (_) {} })();
+async function drNotify(p) {
+  if (!p || S.backend === 'local') return;
+  const r = await boardFn('board-send-email', {mode: 'date_request', id: p.id, sent_by: myName() || me()});
+  if (r && r.ok) toast(`Emailed ${dname(p.department_id)}’s director${r.sent > 1 ? 's' : ''} to approve the date`, 'ok');
+  else if (r && r.error && r.error !== 'not_configured') toast('Saved — but the email to the director didn’t go out: ' + r.error, 'bad');
+}
+const _dreqSend38 = ACT.dreqSend;
+ACT.dreqSend = async function (d) {
+  await _dreqSend38.call(this, d);
+  const md = S.modal; if (!md || md.type !== 'dreqView') return;   // still on the form = it didn't save
+  const p = S.requests.find(x => x.id === md.id); if (p) drNotify(p);
+};
+const _dreqKeep38 = ACT.dreqKeep;
+ACT.dreqKeep = async function (d) {
+  await _dreqKeep38.call(this, d);
+  const p = S.requests.find(x => x.id === d.id); if (p && (drResp(p)[d.dept] || {}).status === 'pending') drNotify(p);
+};
+const _boot38 = boot;
+boot = async function () {
+  await _boot38();
+  let id = null; try { id = sessionStorage.getItem('board_dr'); sessionStorage.removeItem('board_dr'); } catch (_) {}
+  id = id || PARAMS.get('dr'); if (!id) return;
+  if (PARAMS.has('dr')) history.replaceState(null, '', location.pathname);
+  if (S.requests.some(x => x.id === id)) { S.modal = {type: 'dreqView', id}; renderModal(); return; }
+  const done = (S.drafts || []).some(x => x.id === id) || (S.projects || []).some(x => x.id === id);
+  toast(done ? 'That date was already approved — thank you!' : 'That date request was already answered or removed');
+};
+
 start();
 </script>
 </body>
