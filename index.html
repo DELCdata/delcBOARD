@@ -6463,6 +6463,36 @@ boot = async function () {
   toast(done ? 'That date was already approved — thank you!' : 'That date request was already answered or removed');
 };
 
+/* ---------- p39 (2026-12-10): approval emails. After a save, ask board-send-email to look at the row; it emails whoever now has to act, once.
+   Email buttons open the right place: ?go=p:<id> (event), ho:<pid>:<handoff> (my section), hoo:<pid>:<step> (Office), dept:<id>:updates, trk:<id> ---------- */
+const _noticeT = {}; const _noticeSaid = {};
+function boardNotice(table, id) {
+  if (!id || S.backend === 'local') return; const k = table + ':' + id; clearTimeout(_noticeT[k]);
+  _noticeT[k] = setTimeout(async () => { const r = await boardFn('board-send-email', {mode: 'notice', table, id});
+    if (r && r.ok && r.sent) toast(`📧 Emailed ${r.sent === 1 ? 'the person who needs to act' : r.sent + ' notices'}`, 'ok');
+    const bad = r && (r.errors || []).filter(e => e && !_noticeSaid[k + e]); if (bad && bad.length) { bad.forEach(e => { _noticeSaid[k + e] = 1; }); toast('Saved — but an email didn’t go out: ' + (bad[0] === 'no email on file' ? 'the person who needs to act has no email on file in delcBOARD' : bad[0]), 'bad'); } }, 1200);
+}
+(function () { const _up = Remote.upsert; Remote.upsert = async function (kind, row) { const res = await _up.call(this, kind, row);
+  if (kind === 'projects' || kind === 'updates' || kind === 'tracker') boardNotice(kind, (res && res.id) || (row && row.id)); return res; }; })();
+const _facPut39 = facPut;
+facPut = async function (row) { const out = await _facPut39(row); if (row && row.status === 'Requested') boardNotice('fac_key_holders', row.id); return out; };
+(function () { try { const v = PARAMS.get('go'); if (v) sessionStorage.setItem('board_go', v); } catch (_) {} })();
+const _boot39 = boot;
+boot = async function () {
+  await _boot39();
+  let g = null; try { g = sessionStorage.getItem('board_go'); sessionStorage.removeItem('board_go'); } catch (_) {}
+  if (!g) return; if (PARAMS.has('go')) history.replaceState(null, '', location.pathname);
+  const [t, a, b] = g.split(':');
+  try {
+    if (t === 'p') { if (S.drafts.some(x => x.id === a)) { ACT.draftOpen({id: a}); return; } if (S.requests.some(x => x.id === a)) { S.modal = {type: 'dreqView', id: a}; renderModal(); return; }
+      const p = proj(a); if (!p) { toast('That event was removed'); return; } S.modal = {type: 'project', row: clone(p)}; renderModal(); return; }
+    if (t === 'ho') { ACT.hoOpenMine({pid: a, h: b}); return; }
+    if (t === 'hoo') { if (!S.drafts.some(x => x.id === a)) { const p = proj(a); if (p) { S.modal = {type: 'project', row: clone(p)}; renderModal(); } else toast('That event was removed'); return; } ACT.hoOfficeOpen({pid: a, step: isNaN(+b) ? b : +b}); return; }
+    if (t === 'dept') { S.view = 'depts'; S.deptId = a; S.deptTab = b || 'plans'; renderApp(); scrollTo(0, 0); return; }
+    if (t === 'trk') { if (!S.tracker.some(x => x.id === a)) { toast('That record was removed'); return; } ACT.trkOpen({id: a}); return; }
+  } catch (e) { console.warn('go link', e); }
+};
+
 start();
 </script>
 </body>
