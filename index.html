@@ -566,7 +566,7 @@ function header() {
     <span class="saving" id="saving"></span>
     ${r === 'director' ? '' : `<button class="tbtn delc-hbtn pri" data-act="newMeeting">+ Meeting</button>`}
     <span class="chip gray" style="background:rgba(255,255,255,.14);color:#fff">${esc(ROLES[r] ? ROLES[r].short : '')}</span>
-    <span class="small uname" style="opacity:.85">${esc(S.userName || S.user)}</span><a class="tbtn delc-hbtn" href="${CONFIG.hubUrl}">Apps</a><button class="tbtn delc-hbtn" data-act="logout">Sign out</button></header>
+    <span class="small uname" style="opacity:.85">${esc(S.userName || S.user)}</span><a class="tbtn delc-hbtn" href="${CONFIG.hubUrl}">Home</a><button class="tbtn delc-hbtn" data-act="logout">Sign out</button></header>
   <nav class="tabs">${tabs.map(([k, l, n]) => `<button class="tab ${S.view === k && !S.meetingId ? 'on' : ''}" data-act="tab" data-v="${k}">${l}${n ? `<span class="n">${n}</span>` : ''}</button>`).join('')}</nav>`;
 }
 function bodyFilter() {
@@ -1939,7 +1939,7 @@ function header() {
     <span class="saving" id="saving"></span>
     ${canCoordinate() ? `<button class="nav-btn delc-hbtn pri" data-act="newEvent">+ Event</button>` : ''}
     ${r === 'director' ? '' : `<button class="nav-btn nav-mtg delc-hbtn" data-act="newMeeting">+ Meeting</button>`}
-    <span class="uname">${esc(S.userName || S.user)} · ${esc(ROLES[r] ? ROLES[r].short : '')}${canCoordinate() && r !== 'admin' ? ' · Coordinator' : ''}${r === 'admin' && myMember() && myMember().coordinator ? ' · Coordinator' : ''}</span><a class="nav-btn delc-hbtn" href="${CONFIG.hubUrl}">Apps</a><button class="nav-btn delc-hbtn" data-act="logout">Sign out</button></header>
+    <span class="uname">${esc(S.userName || S.user)} · ${esc(ROLES[r] ? ROLES[r].short : '')}${canCoordinate() && r !== 'admin' ? ' · Coordinator' : ''}${r === 'admin' && myMember() && myMember().coordinator ? ' · Coordinator' : ''}</span><a class="nav-btn delc-hbtn" href="${CONFIG.hubUrl}">Home</a><button class="nav-btn delc-hbtn" data-act="logout">Sign out</button></header>
   <div class="hero"><nav class="tab-bar">${tabs.map(t => `<button class="htab ${isOn(t) ? 'on' : ''}" data-act="tab" data-v="${t[0]}">${t[1]}${t[2] ? `<span class="n">${t[2]}</span>` : ''}</button>`).join('')}</nav><div class="hero-head"><div class="hero-label">Duncansville Evangelical Lutheran Church</div><div class="hero-title">${esc(title)}</div></div></div>`; } function subTabs(list) {
   return `<div class="sub-tab-bar">${list.map(([k, l, n]) => `<button class="sub-tab ${S.view === k ? 'on' : ''}" data-act="tab" data-v="${k}">${l}${n ? `<span class="n">${n}</span>` : ''}</button>`).join('')}</div>`;
 }
@@ -6494,6 +6494,14 @@ boot = async function () {
 };
 
 start();
+</script>
+<script id="delc-home-link">/* 2026-12-13: the header's Home button (was "Apps") goes back to the Hub you came from.
+   The Hub pages remember themselves in localStorage "delc_hub_home"; only the TEST Hub needs a redirect. */
+(function(){var RX=/^https:\/\/delcdata\.github\.io\/DELCAppsHub\/(index\.html)?([?#].*)?$/i;
+document.addEventListener('click',function(e){var a=e.target.closest&&e.target.closest('a[href]');
+if(!a||e.defaultPrevented||e.button!==0||e.metaKey||e.ctrlKey||e.shiftKey||e.altKey||!RX.test(a.href))return;
+var h='';try{h=localStorage.getItem('delc_hub_home')||'';}catch(x){}
+if(/^https:\/\/delcdata\.github\.io\/DELCAppsHub\/test\/$/i.test(h)){e.preventDefault();location.href=h;}},true);})();
 </script>
 </body>
 </html>
