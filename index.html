@@ -4746,7 +4746,8 @@ const trkTitle = (a, r) => (r.data || {})[a.titleKey] || 'Untitled';
 const trkDone = (a, r) => (a.done || []).includes(r.status);
 function canTrack(did) { const d = dept(did); if (!d) return false; if (canSendFor(d)) return true; const m = myMember(); if (!m) return false; return (m.body_ids || []).includes('executive') || ((dept(OFFICE) || {}).director_ids || []).includes(m.id); }
 const isDirectorElsewhere = did => { const m = myMember(); return !!m && S.departments.some(d => d.id !== did && (d.director_ids || []).includes(m.id)); };
-function wiltApproved(r) { const A = r.approvals || []; if ((r.data || {}).wtype === 'Initial') return A.some(a => a.kind === 'council'); return A.some(a => a.kind === 'committee') || A.filter(a => a.kind === 'director').length >= 2; }
+/* 2026-12-13 (Derek): only a first-time (Initial) applicant needs the committee, the council, or two other Directors. Renewals go straight to the Congregational Resources Director. */
+function wiltApproved(r) { const A = r.approvals || []; if ((r.data || {}).wtype === 'Initial') return A.some(a => a.kind === 'council' || a.kind === 'committee') || A.filter(a => a.kind === 'director').length >= 2; return true; }
 const schedText = d => [d.freq && d.freq !== 'Weekly' ? d.freq.replace(' of the month', '') : '', d.day ? (d.freq === 'Weekly' || !d.freq ? d.day + 's' : d.day) : '', d.start ? to12(d.start) + (d.end ? '–' + to12(d.end) : '') : ''].filter(Boolean).join(' ');
 function trkCell(a, r, k) {
   const d = r.data || {};
@@ -4771,7 +4772,7 @@ function trackerView(d) {
     const all = trkRows(d.id, a.key); const open = all.filter(r => !trkDone(a, r)); const showAll = S.trkShowAll[a.key]; const L = (showAll ? all : open).slice().sort((x, y) => String(y.updated_at).localeCompare(String(x.updated_at)));
     const head = `<div class="row between" style="gap:8px"><h3 style="margin:0">${a.icon} ${esc(a.name)} <span class="tiny muted" style="font-weight:600">${open.length} open${all.length > open.length ? ` · ${all.length - open.length} closed` : ''}</span></h3>${can ? `<button class="btn sm gold" data-act="trkNew" data-d="${d.id}" data-a="${a.key}">+ Add</button>` : ''}</div>`;
     if (a.private && !can) return `<div class="card trk">${head}<div class="small muted" style="margin-top:6px">🔒 Private to the committee — ${open.length} open.</div></div>`;
-    const rows = L.map(r => `<tr data-act="trkOpen" data-id="${esc(r.id)}"><td><b>${esc(trkTitle(a, r))}</b>${a.key === 'wilt' && r.data.wtype ? `<div class="tiny muted">${(r.approvals || []).some(x => x.kind === 'final') ? '✓ Director approved' : wiltApproved(r) ? 'committee ✓ · waiting on Director' : r.data.wtype === 'Initial' ? 'needs council vote' : `renewal · ${(r.approvals || []).filter(x => x.kind === 'director').length}/2 Directors`}</div>` : ''}</td>${a.cols.map(k => `<td class="hide-sm">${trkCell(a, r, k)}</td>`).join('')}<td style="text-align:right">${trkStatusChip(a, r)}</td></tr>`).join('');
+    const rows = L.map(r => `<tr data-act="trkOpen" data-id="${esc(r.id)}"><td><b>${esc(trkTitle(a, r))}</b>${a.key === 'wilt' && r.data.wtype ? `<div class="tiny muted">${(r.approvals || []).some(x => x.kind === 'final') ? '✓ Director approved' : r.data.wtype !== 'Initial' ? 'renewal · waiting on the Director' : wiltApproved(r) ? 'approved ✓ · waiting on the Director' : `first-time · needs committee, council or 2 Directors (${(r.approvals || []).filter(x => x.kind === 'director').length}/2)`}</div>` : ''}</td>${a.cols.map(k => `<td class="hide-sm">${trkCell(a, r, k)}</td>`).join('')}<td style="text-align:right">${trkStatusChip(a, r)}</td></tr>`).join('');
     return `<div class="card trk">${head}<div class="tiny muted" style="margin:4px 0 8px">${esc(a.intro)}</div>${L.length ? `<div class="trk-wrap"><table class="trk-t"><thead><tr><th>${esc(a.fields.find(f => f.k === a.titleKey).label)}</th>${a.cols.map(k => `<th class="hide-sm">${esc(k === 'sched' ? 'Schedule' : k === 'docs' ? 'Documents' : (a.fields.find(f => f.k === k) || {label: k}).label)}</th>`).join('')}<th style="text-align:right">Status</th></tr></thead><tbody>${rows}</tbody></table></div>` : `<div class="small muted">Nothing here yet.</div>`}
       ${all.length > open.length ? `<button class="linkbtn tiny" data-act="trkAll" data-a="${a.key}">${showAll ? 'Hide closed' : `Show closed (${all.length - open.length})`}</button>` : ''}</div>`;
   }).join('');
@@ -4828,12 +4829,11 @@ function trkApprovalBox(a, r, can) {
   const line = x => `<div class="tiny">✓ ${x.kind === 'council' ? 'Council vote' + (x.meeting_id && mtg(x.meeting_id) ? ' — ' + esc(monthName(mtg(x.meeting_id).meeting_date)) + ' meeting' : '') : x.kind === 'committee' ? 'Congregational Resources committee' : 'Director'} · ${esc(x.by)} · ${esc(fmtDT(x.at))}${can ? ` <button class="rm" data-act="trkApprDel" data-i="${A.indexOf(x)}" title="Remove">×</button>` : ''}</div>`;
   if (d.wtype === 'Initial') {
     const ms = S.meetings.filter(x => x.body_id === 'council').sort((x, y) => String(y.meeting_date).localeCompare(String(x.meeting_date))).slice(0, 8);
-    return `<div class="trk-appr"><b>${ok ? '<span class="ok">✓ Approved by council</span>' : '🏛️ Initial award — needs a council vote'}</b>${A.map(line).join('')}
-      ${!ok ? `<div class="tiny muted" style="margin:4px 0 8px">It’s flagged “APPROVAL NEEDED” when you build your monthly update.</div>${can ? `<div class="row" style="gap:6px"><select id="trk_mtg" class="inp" style="max-width:240px">${ms.map(x => `<option value="${x.id}">${esc(fmtD(x.meeting_date, {month: 'long', day: 'numeric', year: 'numeric'}))}</option>`).join('')}</select><button class="btn sm" data-act="trkAppr" data-k="council">Council approved it</button></div>` : ''}` : ''}</div>`;
+    const dirs = A.filter(x => x.kind === 'director'); const mine = m && A.some(x => x.member_id === m.id);
+    return `<div class="trk-appr"><b>${ok ? '<span class="ok">✓ First-time award approved</span>' : '🆕 First-time applicant — approved by the committee, the council, or two other Directors'}</b>${A.map(line).join('')}
+      ${!ok ? `<div class="tiny muted" style="margin:4px 0 8px">${dirs.length}/2 Director approvals so far. It’s flagged “APPROVAL NEEDED” when you build your monthly update.</div><div class="row" style="gap:6px;flex-wrap:wrap">${can ? `<button class="btn sm" data-act="trkAppr" data-k="committee">✓ Committee approved</button><select id="trk_mtg" class="inp" style="max-width:220px">${ms.map(x => `<option value="${x.id}">${esc(fmtD(x.meeting_date, {month: 'long', day: 'numeric', year: 'numeric'}))}</option>`).join('')}</select><button class="btn sm" data-act="trkAppr" data-k="council">Council approved it</button>` : ''}${isDirectorElsewhere(r.department_id) && !mine ? '<button class="btn sm gold" data-act="trkAppr" data-k="director">✓ Approve as a Director</button>' : ''}</div>` : ''}</div>`;
   }
-  const dirs = A.filter(x => x.kind === 'director'); const mine = m && A.some(x => x.member_id === m.id);
-  return `<div class="trk-appr"><b>${ok ? '<span class="ok">✓ Renewal approved</span>' : '🔁 Renewal — approved by the committee, or by two other Directors'}</b>${A.map(line).join('')}
-    ${!ok ? `<div class="tiny muted" style="margin:4px 0 8px">${dirs.length}/2 Director approvals so far.</div><div class="row" style="gap:6px;flex-wrap:wrap">${can ? '<button class="btn sm" data-act="trkAppr" data-k="committee">✓ Committee approved</button>' : ''}${isDirectorElsewhere(r.department_id) && !mine ? '<button class="btn sm gold" data-act="trkAppr" data-k="director">✓ Approve as a Director</button>' : ''}</div>` : ''}</div>`;
+  return `<div class="trk-appr"><b>🔁 Renewal — no committee vote needed</b><div class="tiny muted" style="margin-top:2px">The student has had the scholarship before, so the Congregational Resources Director approves it below.</div>${A.filter(x => x.kind !== 'final').map(line).join('')}</div>`;
 }
 function mTracker(r) {
   const a = trkArea(r.department_id, r.area); const can = canTrack(r.department_id); const dis = can ? '' : 'disabled';
@@ -4875,7 +4875,7 @@ Object.assign(ACT, {
   async trkSave() {
     const r = trkGrab(); const a = trkArea(r.department_id, r.area);
     const miss = a.fields.find(f => f.req && !r.data[f.k]); if (miss) { toast(`${miss.label} is required`, 'bad'); const el = $('#tf_' + miss.k); el && el.focus(); return; }
-    if (r.area === 'wilt' && r.status === 'Approved' && !(r.approvals || []).some(a => a.kind === 'final')) { toast(!wiltApproved(r) ? (r.data.wtype === 'Initial' ? 'Initial awards need a council vote first' : 'A renewal needs the committee or two Directors first') : 'The Director gives the final approval — use “Approve & email the office”', 'bad'); return; }
+    if (r.area === 'wilt' && r.status === 'Approved' && !(r.approvals || []).some(a => a.kind === 'final')) { toast(!wiltApproved(r) ? 'A first-time award needs the committee, the council, or two Directors first' : 'The Director gives the final approval — use “Approve & email the office”', 'bad'); return; }
     if (r.data.keys) r.data.keys = r.data.keys.filter(k => k.name || k.phone); if (r.data.requests) r.data.requests = r.data.requests.filter(q => q.what || q.amount);
     const old = S.tracker.find(x => x.id === r.id);
     if (r.area === 'roots' && r.status === 'Filled' && !r.data.filled) r.data.filled = today();
@@ -4912,12 +4912,12 @@ function draftFromTracker(did) {
     if (a.key === 'wilt') {
       const live = R.filter(r => !trkDone(a, r) || after(r.updated_at)); const sems = [...new Set(live.map(r => r.data.semester || 'No semester'))];
       sems.forEach(sem => { const L = live.filter(r => (r.data.semester || 'No semester') === sem); const bits = [];
-        const ren = L.filter(r => r.data.wtype === 'Renewal' && wiltApproved(r)).length, renWait = L.filter(r => r.data.wtype === 'Renewal' && !wiltApproved(r) && !trkDone(a, r)).length;
+        const fin = r => (r.approvals || []).some(x => x.kind === 'final'); const ren = L.filter(r => r.data.wtype === 'Renewal' && fin(r)).length, renWait = L.filter(r => r.data.wtype === 'Renewal' && !fin(r) && !trkDone(a, r) && r.status !== 'Mailed out').length;
         const ini = L.filter(r => r.data.wtype === 'Initial' && wiltApproved(r)).length; const iniWait = L.filter(r => r.data.wtype === 'Initial' && !wiltApproved(r) && !trkDone(a, r) && r.status !== 'Mailed out');
         const mailed = L.filter(r => r.status === 'Mailed out').length, checks = L.filter(r => r.status === 'Check issued' && after(r.updated_at)).length;
-        if (mailed) bits.push(`${plural(mailed, 'application')} mailed out`); if (ren) bits.push(`${plural(ren, 'renewal')} approved`); if (renWait) bits.push(`${renWait} renewal${renWait === 1 ? '' : 's'} waiting on approval`); if (ini) bits.push(`${plural(ini, 'initial award')} approved by council`); if (checks) bits.push(`${plural(checks, 'check')} issued`);
+        if (mailed) bits.push(`${plural(mailed, 'application')} mailed out`); if (ren) bits.push(`${plural(ren, 'renewal')} approved`); if (renWait) bits.push(`${renWait} renewal${renWait === 1 ? '' : 's'} waiting on approval`); if (ini) bits.push(`${plural(ini, 'first-time award')} approved`); if (checks) bits.push(`${plural(checks, 'check')} issued`);
         if (bits.length) out.push(`Wilt Scholarships, ${sem} – ${bits.join('; ')}`);
-        if (iniWait.length) { const tot = iniWait.reduce((s, r) => s + (+r.data.amount || 0), 0); out.push(`Wilt Scholarships, ${sem} – ${plural(iniWait.length, 'initial award')}${tot ? ` (${money(tot)})` : ''} – APPROVAL NEEDED`); }
+        if (iniWait.length) { const tot = iniWait.reduce((s, r) => s + (+r.data.amount || 0), 0); out.push(`Wilt Scholarships, ${sem} – ${plural(iniWait.length, 'first-time award')}${tot ? ` (${money(tot)})` : ''} – APPROVAL NEEDED`); }
       });
     }
     if (a.key === 'ext' || a.key === 'int') {
@@ -4951,9 +4951,9 @@ ACT.draftTrk = function (d) {
 const _viewHome25 = viewHome;
 viewHome = function () {
   const h = _viewHome25(); const m = myMember(); if (!m) return h;
-  const L = S.tracker.filter(r => r.area === 'wilt' && r.data.wtype === 'Renewal' && !wiltApproved(r) && !['Not awarded', 'Thank-you received', 'Mailed out'].includes(r.status) && isDirectorElsewhere(r.department_id) && !(r.approvals || []).some(x => x.member_id === m.id));
+  const L = S.tracker.filter(r => r.area === 'wilt' && r.data.wtype === 'Initial' && !wiltApproved(r) && !['Not awarded', 'Thank-you received', 'Mailed out'].includes(r.status) && isDirectorElsewhere(r.department_id) && !(r.approvals || []).some(x => x.member_id === m.id));
   if (!L.length) return h;
-  const box = `<div class="hsec" style="margin-top:0">🎓 Scholarship renewals waiting for a Director (${L.length})</div>${L.map(r => `<div class="trow" style="border-left:4px solid ${deptColor(r.department_id)}"><span style="font-size:18px">🎓</span><div class="main" data-act="trkHome" data-id="${esc(r.id)}" style="cursor:pointer"><b>${esc(r.data.student || '')}</b><div class="tiny muted">${esc(r.data.semester || '')} renewal${r.data.amount ? ' · ' + money(r.data.amount) : ''} · ${(r.approvals || []).filter(x => x.kind === 'director').length}/2 Directors</div></div><button class="btn sm gold" data-act="trkHome" data-id="${esc(r.id)}">Review</button></div>`).join('')}`;
+  const box = `<div class="hsec" style="margin-top:0">🎓 First-time scholarships waiting for a Director (${L.length})</div>${L.map(r => `<div class="trow" style="border-left:4px solid ${deptColor(r.department_id)}"><span style="font-size:18px">🎓</span><div class="main" data-act="trkHome" data-id="${esc(r.id)}" style="cursor:pointer"><b>${esc(r.data.student || '')}</b><div class="tiny muted">${esc(r.data.semester || '')} first-time${r.data.amount ? ' · ' + money(r.data.amount) : ''} · ${(r.approvals || []).filter(x => x.kind === 'director').length}/2 Directors</div></div><button class="btn sm gold" data-act="trkHome" data-id="${esc(r.id)}">Review</button></div>`).join('')}`;
   return h.includes('<div class="hsec" id="h_mytasks">') ? h.replace('<div class="hsec" id="h_mytasks">', box + '<div class="hsec" id="h_mytasks">') : h.replace('<div class="page">', '<div class="page">' + box);
 };
 
@@ -5040,7 +5040,7 @@ function trackerAgenda(did) {
     const R = trkRows(did, a.key).filter(r => !trkDone(a, r)).map(r => trkNorm(clone(r))); const L = [];
     if (a.key === 'roots') { const by = {}; R.forEach(r => { by[r.status] = (by[r.status] || 0) + 1; }); if (R.length) L.push(`${plural(R.length, 'open request')}: ${Object.entries(by).map(([s, n]) => `${n} ${s.toLowerCase()}`).join(', ')}`); const types = {}; R.forEach(r => { const t = (r.data.type || 'Other').toLowerCase(); types[t] = (types[t] || 0) + 1; }); if (R.length) L.push('Types: ' + Object.entries(types).map(([t, n]) => `${n} ${t}`).join(', ')); const need = R.filter(r => r.status === 'New').length; if (need) L.push(`${need} still need${need === 1 ? 's' : ''} a volunteer — match from the Roots volunteers list`); }
     if (a.key === 'roots_help') { if (R.length) L.push(`${plural(R.length, 'active volunteer')}`); }
-    if (a.key === 'wilt') R.forEach(r => { const d = r.data; const st = (r.approvals || []).some(x => x.kind === 'final') ? 'approved by the Director' : wiltApproved(r) ? 'committee approved — waiting on the Director' : d.wtype === 'Initial' ? 'needs council vote' : 'renewal — committee approval needed'; L.push(`${d.student || 'Student'} – ${d.semester || ''} ${d.wtype || ''}${d.amount ? ' ' + money(d.amount) : ''} – ${r.status}; ${st}`); });
+    if (a.key === 'wilt') R.forEach(r => { const d = r.data; const st = (r.approvals || []).some(x => x.kind === 'final') ? 'approved by the Director' : d.wtype !== 'Initial' ? 'renewal — waiting on the Director' : wiltApproved(r) ? 'approved — waiting on the Director' : 'first-time — needs the committee, the council, or two Directors'; L.push(`${d.student || 'Student'} – ${d.semester || ''} ${d.wtype || ''}${d.amount ? ' ' + money(d.amount) : ''} – ${r.status}; ${st}`); });
     if (a.key === 'ext' || a.key === 'int') R.forEach(r => { const d = r.data; const bits = [r.status];
       if (a.key === 'ext' && !(r.files || []).length) bits.push('intake documents missing');
       const due = (d.keys || []).filter(keyDue); if (due.length) bits.push(`${plural(due.length, 'key holder')} to confirm`);
@@ -5841,7 +5841,7 @@ function eduCalItems(from, to, scope) {
 (function () {
   const W = trkArea('d-resources', 'wilt') || Object.values(TRACKERS).flat().find(a => a.key === 'wilt'); if (!W) return;
   W.statuses = ['Mailed out', 'Application in', 'Fall Pending', 'Spring Pending', 'Approved', 'Check issued', 'Thank-you received', 'Not awarded'];
-  W.intro = 'One row per student per semester. First the committee approves (an initial award also needs a council vote), then the Congregational Resources Director gives the final OK — that emails the church office what to do.';
+  W.intro = 'One row per student per semester. A first-time applicant is approved by the committee, the council, or two other Directors, then the Congregational Resources Director gives the final OK. A renewal goes straight to the Director. The Director’s OK emails the church office what to do.';
   const at = W.fields.findIndex(f => f.k === 'amount');
   W.fields.splice(at + 1, 0,
     {k: 'gpa', label: 'Grade average (GPA, % or letter)', type: 'text'},
@@ -5891,8 +5891,7 @@ trkGrab = function () { const r = _trkGrab34(); if (r.area !== 'wilt') return r;
 const _trkApprovalBox34 = trkApprovalBox;
 trkApprovalBox = function (a, r, can) {
   let h = _trkApprovalBox34(a, r, can); if (a.key !== 'wilt' || !(r.data || {}).wtype) return h;
-  h = h.replace('<span class="ok">✓ Approved by council</span>', '<span class="ok">✓ Step 1 done — approved by council</span>').replace('<span class="ok">✓ Renewal approved</span>', '<span class="ok">✓ Step 1 done — committee approved</span>')
-    .replace('🏛️ Initial award — needs a council vote', 'Step 1 · 🏛️ Initial award — needs a council vote').replace('🔁 Renewal — approved by the committee, or by two other Directors', 'Step 1 · 🔁 Renewal — approved by the committee, or by two other Directors');
+  h = h.replace('<span class="ok">✓ First-time award approved</span>', '<span class="ok">✓ Step 1 done — first-time award approved</span>').replace('🆕 First-time applicant — approved by', 'Step 1 · 🆕 First-time applicant — approved by');
   const d = r.data || {}; const fin = (r.approvals || []).filter(x => x.kind === 'final').slice(-1)[0]; const step1 = wiltApproved(r);
   const amt = d.amount ? money(d.amount) : 'the scholarship amount';
   const def = `Please issue a check for ${amt} made out to ${d.school || 'the school'} for ${d.student || 'the student'}’s ${d.semester || ''} Wilt Scholarship${d.wtype ? ' (' + d.wtype.toLowerCase() + ')' : ''}, and mail it to the school’s financial aid office. Mark it “Check issued” in delcBOARD when it goes out.`.replace(/\s+,/g, ',').replace(/  +/g, ' ');
@@ -5903,6 +5902,7 @@ trkApprovalBox = function (a, r, can) {
       <label class="f" style="margin-top:6px">What should the Office do?<textarea id="wilt_office" rows="3">${esc(S.modal.officeNote != null ? S.modal.officeNote : def)}</textarea></label>
       <div class="row" style="gap:6px;margin-top:6px"><button class="btn sm gold" data-act="wiltFinal" ${gradeOk(d) ? '' : 'disabled'}>✓ Approve &amp; email the office</button><span class="tiny muted">Sends to office@mydelc.org with a copy to you.</span></div>`;
   else s2 = `<b>Step 2 · Waiting on the Congregational Resources Director</b><div class="tiny muted">The committee approved it — the Director gives the final OK and emails the office.</div>`;
+  if (d.wtype !== 'Initial') s2 = s2.replace(/Step 2 · /g, '').replace('✓ Step 2 done — approved by the Director', '✓ Approved by the Director').replace('The committee approved it — the Director gives the final OK and emails the office.', 'Renewals are approved by the Director, who then emails the office.');
   return h + `<div class="trk-appr step2">${s2}</div>`;
 };
 Object.assign(ACT, {
