@@ -2382,15 +2382,22 @@ function attDay(iso) {
   r.plates = r.off8 + r.off10 + r.offSpecial + r.unsplit; r.offering = r.plates + r.online + r.other; r.attendance = r.att8 + r.att10 + r.attSpecial; return r;
 }
 const attSundays = () => Object.keys(S.att).filter(k => dOf(k).getDay() === 0 && attHas(S.att[k])).sort();
+/* A week = the Sunday plus any services Mon–Sat BEFORE it (2026-12-27, same as delcATTENDANCE: they are deposited together).
+   attWeeks() lists every week with something entered, even if its Sunday isn't in yet; attSundays() stays for the Sunday-only screens. */
+const attWeekOf = iso => addDays(iso, (7 - dOf(iso).getDay()) % 7);
+const attWeeks = () => [...new Set(Object.keys(S.att).filter(k => attHas(S.att[k])).map(attWeekOf))].sort();
+const attWeekDays = sun => [6, 5, 4, 3, 2, 1, 0].map(k => addDays(sun, -k)).filter(iso => S.att[iso]);
+const attLastBudget = sun => { const k = Object.keys(S.att).filter(x => x < sun && dOf(x).getDay() === 0 && nn(S.att[x].budget)).sort().pop(); return k ? nn(S.att[k].budget) : 0; };
 const WK_F = ['online','other','unsplit','off8','off10','offSpecial','att8','att10','attSpecial','kids','onlineViews','plates','offering','attendance'];
 function attWeek(sun) {
   const r = attDay(sun) || {date: sun, budget: 0, ...Object.fromEntries(WK_F.map(f => [f, 0]))};
-  for (let i = 1; i < 7; i++) { const s = attDay(addDays(sun, i)); if (s) WK_F.forEach(f => { r[f] += s[f]; }); }
+  if (!S.att[sun] && sun >= today()) r.budget = attLastBudget(sun);
+  for (let i = 1; i < 7; i++) { const s = attDay(addDays(sun, -i)); if (s) WK_F.forEach(f => { r[f] += s[f]; }); }
   return r;
 }
-function attLy(sun) { const k = addDays(sun, -364); if (!attHas(S.att[k])) return null; const w = attWeek(k); return {date: k, offering: w.offering, attendance: w.attendance}; }
-function attYtd(sun) { const y = sun.slice(0, 4); let o = 0, b = 0; attSundays().forEach(k => { if (k.slice(0, 4) === y && k <= sun) { const w = attWeek(k); o += w.offering; b += w.budget; } }); return {offering: o, budget: b}; }
-function weekSvcs(sun) { const out = []; for (let k = 0; k < 7; k++) { const iso = addDays(sun, k); if (S.att[iso]) (S.att[iso].services || []).forEach(s => out.push({iso, s})); } return out; }
+function attLy(sun) { const k = addDays(sun, -364); if (!attWeeks().includes(k)) return null; const w = attWeek(k); return {date: k, offering: w.offering, attendance: w.attendance}; }
+function attYtd(sun) { const y = sun.slice(0, 4); let o = 0, b = 0; attWeeks().forEach(k => { if (k.slice(0, 4) === y && k <= sun) { const w = attWeek(k); o += w.offering; b += w.budget; } }); return {offering: o, budget: b}; }
+function weekSvcs(sun) { const out = []; attWeekDays(sun).forEach(iso => (S.att[iso].services || []).forEach(s => out.push({iso, s}))); return out; }
 const fC = (v, dec) => { v = nn(v); return (v < 0 ? '-$' : '$') + Math.abs(v).toLocaleString('en-US', {minimumFractionDigits: dec === 0 ? 0 : 2, maximumFractionDigits: dec === 0 ? 0 : 2}); };
 const fK = v => { v = nn(v); return Math.abs(v) >= 1000 ? '$' + (v / 1000).toFixed(v >= 10000 ? 0 : 1) + 'k' : '$' + Math.round(v); };
 function delta(cur, prev) { if (!prev) return '<span class="delta flat">—</span>'; const d = cur - prev, p = d / prev * 100, c = Math.abs(p) < 0.5 ? 'flat' : d > 0 ? 'up' : 'down'; return `<span class="delta ${c}">${c === 'up' ? '▲' : c === 'down' ? '▼' : '●'} ${Math.abs(p).toFixed(0)}%</span>`; }
@@ -2431,7 +2438,7 @@ const gstat = (ok, a, b) => `<span class="gstat ${ok ? 'good' : 'bad'}">${ok ? '
 
 /* ---------- view ---------- */
 function svcWeekPick() {
-  const all = attSundays(); if (!all.length) return {all, i: -1};
+  const all = attWeeks(); if (!all.length) return {all, i: -1};
   if (!S.svcWeek || !all.includes(S.svcWeek)) S.svcWeek = all.filter(k => k <= today()).pop() || all[all.length - 1];
   return {all, i: all.indexOf(S.svcWeek)};
 }
@@ -2455,8 +2462,8 @@ function svcOverview(sun, all, i) {
   const ref = ly ? ly.attendance : avgAtt;
   const g3 = gauge(ref ? w.attendance / ref : 0, 1.5, SVC_C['10am'], String(w.attendance), ly ? 'Attendance vs. same week ' + lyY : 'Attendance vs. 12-week average', ly ? (w.attendance - ly.attendance >= 0 ? '+' : '') + (w.attendance - ly.attendance) + ' vs. ' + ly.attendance + ' last year' : 'avg ' + Math.round(avgAtt), `<span class="gstat">${Math.round(ref ? w.attendance / ref * 100 : 0)}% of ${ly ? 'last year' : 'average'}</span>`);
   const row = (k, cur, prev, money, color, cls) => `<tr class="${cls || ''}"><td>${color ? `<i class="sw" style="background:${color}"></i>` : ''}${k}</td><td>${money ? fC(cur, 0) : cur}</td><td style="color:var(--muted)">${p ? (money ? fC(prev, 0) : prev) : '—'}</td><td>${delta(cur, prev)}</td></tr>`;
-  const give = row('8:00 AM plate', w.off8, p && p.off8, 1, SVC_C['8am']) + row('10:00 AM plate', w.off10, p && p.off10, 1, SVC_C['10am']) + (w.unsplit || (p && p.unsplit) ? row('Plate (not by service)', w.unsplit, p && p.unsplit, 1, SVC_C.unsplit) : '') + row('Online giving', w.online, p && p.online, 1, SVC_C.online) + row('Other income', w.other + w.offSpecial, p && (p.other + p.offSpecial), 1, SVC_C.other) + row('Total', w.offering, p && p.offering, 1, null, 'tot');
-  const att = row('8:00 AM', w.att8, p && p.att8, 0, SVC_C['8am']) + row('10:00 AM', w.att10, p && p.att10, 0, SVC_C['10am']) + (w.attSpecial || (p && p.attSpecial) ? row('Other services', w.attSpecial, p && p.attSpecial, 0, SVC_C.other) : '') + row('Total attendance', w.attendance, p && p.attendance, 0, null, 'tot') + row('<span style="color:var(--muted)">&nbsp;&nbsp;includes children</span>', w.kids, p && p.kids, 0) + row('<span style="color:var(--muted)">Online views <small>(not in total)</small></span>', w.onlineViews, p && p.onlineViews, 0);
+  const give = row('8:00 AM plate', w.off8, p && p.off8, 1, SVC_C['8am']) + row('10:00 AM plate', w.off10, p && p.off10, 1, SVC_C['10am']) + (w.unsplit || (p && p.unsplit) ? row('Plate (not by service)', w.unsplit, p && p.unsplit, 1, SVC_C.unsplit) : '') + row('Online giving', w.online, p && p.online, 1, SVC_C.online) + (w.offSpecial || (p && p.offSpecial) ? row('Weekday / holiday plate', w.offSpecial, p && p.offSpecial, 1, SVC_C.other) : '') + row('Other income', w.other, p && p.other, 1, SVC_C.other) + row('Total', w.offering, p && p.offering, 1, null, 'tot');
+  const att = row('8:00 AM', w.att8, p && p.att8, 0, SVC_C['8am']) + row('10:00 AM', w.att10, p && p.att10, 0, SVC_C['10am']) + (w.attSpecial || (p && p.attSpecial) ? row('Weekday / holiday', w.attSpecial, p && p.attSpecial, 0, SVC_C.other) : '') + row('Total attendance', w.attendance, p && p.attendance, 0, null, 'tot') + row('<span style="color:var(--muted)">&nbsp;&nbsp;includes children</span>', w.kids, p && p.kids, 0) + row('<span style="color:var(--muted)">Online views <small>(not in total)</small></span>', w.onlineViews, p && p.onlineViews, 0);
   const avg = {}; ['off8','off10','unsplit','online','other','offSpecial','offering'].forEach(k => { avg[k] = last12.reduce((s, x) => s + x[k], 0) / last12.length; });
   const rows = [['This week', w], ['Last week', p], ['12-week average', avg]].filter(r => r[1]); const mx = Math.max(...rows.map(r => r[1].offering)) || 1;
   const mix = rows.map(([l, x]) => { const parts = [[x.off8, SVC_C['8am'], '8:00 AM'], [x.off10, SVC_C['10am'], '10:00 AM'], [x.unsplit || 0, SVC_C.unsplit, 'Plate'], [x.online, SVC_C.online, 'Online'], [x.other + x.offSpecial, SVC_C.other, 'Other']].filter(q => q[0] > 0);
@@ -2464,7 +2471,7 @@ function svcOverview(sun, all, i) {
   const svcs = weekSvcs(sun);
   const cards = svcs.map(x => { const s = x.s, a = nn(s.inPerson), c = nn(s.kids); return `<div class="svc-card" style="border-top-color:${svcColor(s)}"><div class="t">${esc(s.name || 'Service')}</div><div class="tiny muted">${esc(fmtD(x.iso, {weekday: 'long', month: 'short', day: 'numeric'}))}${s.time ? ' · ' + esc(to12(s.time)) : ''}</div>
     <div class="ec-stats"><div><div class="ec-stat-label">Attendance</div><div class="ec-stat-val">${a + c}</div></div><div><div class="ec-stat-label">Offering</div><div class="ec-stat-val">${fC(offTotal(s.offering), 0)}</div></div><div><div class="ec-stat-label">Children</div><div class="ec-stat-val">${c}</div></div><div><div class="ec-stat-label">Online views</div><div class="ec-stat-val">${nn(s.online)}</div></div></div></div>`; }).join('');
-  const notes = [0, 1, 2, 3, 4, 5, 6].map(k => addDays(sun, k)).filter(iso => S.att[iso] && S.att[iso].notes).map(iso => `<div class="small"><b>${esc(fmtD(iso, {weekday: 'short', month: 'short', day: 'numeric'}))}:</b> ${esc(S.att[iso].notes)}</div>`).join('');
+  const notes = attWeekDays(sun).filter(iso => S.att[iso].notes).map(iso => `<div class="small"><b>${esc(fmtD(iso, {weekday: 'short', month: 'short', day: 'numeric'}))}:</b> ${esc(S.att[iso].notes)}</div>`).join('');
   return `<div class="hsec" style="margin-top:0">This week’s services</div><div class="svc-cards" style="margin-bottom:14px">${cards || '<div class="card empty">No services this week.</div>'}</div>
     <div class="gauges">${g1}${g2}${g3}</div>
     <div class="svgrid"><div class="card"><div class="row between"><h3 style="margin:0">Giving</h3><span class="tiny muted">${p ? 'vs. ' + esc(fmtD(all[i - 1], {month: 'short', day: 'numeric'})) : ''}</span></div><div style="overflow-x:auto"><table class="cmp"><thead><tr><th>Source</th><th>This week</th><th>Last week</th><th>Change</th></tr></thead><tbody>${give}</tbody></table></div></div>
@@ -2476,8 +2483,8 @@ function svcOverview(sun, all, i) {
 
 /* ---------- weekly report (same as the Attendance & Giving weekly summary page) ---------- */
 function repCharts(sun) {
-  const keys = attSundays().filter(k => k <= sun).slice(-12);
-  const rows = keys.map(k => { const r = {date: k, a8: 0, a10: 0, g8: 0, g10: 0}; for (let d = 0; d < 7; d++) { const iso = addDays(k, d); if (!S.att[iso]) continue; (S.att[iso].services || []).forEach(s => { const a = nn(s.inPerson) + nn(s.kids), g = offTotal(s.offering); if (s.type === '8am') { r.a8 += a; r.g8 += g; } else if (s.type === '10am') { r.a10 += a; r.g10 += g; } }); } return r; });
+  const keys = attWeeks().filter(k => k <= sun).slice(-12);
+  const rows = keys.map(k => { const r = {date: k, a8: 0, a10: 0, g8: 0, g10: 0}; for (let d = 0; d < 7; d++) { const iso = addDays(k, -d); if (!S.att[iso]) continue; (S.att[iso].services || []).forEach(s => { const a = nn(s.inPerson) + nn(s.kids), g = offTotal(s.offering); if (s.type === '8am') { r.a8 += a; r.g8 += g; } else if (s.type === '10am') { r.a10 += a; r.g10 += g; } }); } return r; });
   if (rows.length < 2) return '';
   const C8 = SVC_C['8am'], C10 = SVC_C['10am'], W = 340, H = 168, L = 34, R = 40, T = 10, Bm = 24, pw = W - L - R, ph = H - T - Bm, N = rows.length;
   const nice = v => { const p = Math.pow(10, Math.floor(Math.log10(v || 1))), q = v / p; return (q <= 1 ? 1 : q <= 2 ? 2 : q <= 2.5 ? 2.5 : q <= 5 ? 5 : 10) * p; };
@@ -2497,7 +2504,7 @@ function repCharts(sun) {
 }
 function svcReport(sun, all, i) {
   const w = attWeek(sun), p = i > 0 ? attWeek(all[i - 1]) : null, ly = attLy(sun), Y = attYtd(sun);
-  const days = [0, 1, 2, 3, 4, 5, 6].map(k => addDays(sun, k)).filter(iso => S.att[iso]);
+  const days = attWeekDays(sun);
   const svcs = weekSvcs(sun);
   const dayO = days.reduce((a, iso) => ({online: a.online + nn(S.att[iso].online), other: a.other + nn(S.att[iso].other), plate: a.plate + nn(S.att[iso].plate)}), {online: 0, other: 0, plate: 0});
   const notes = days.filter(iso => S.att[iso].notes).map(iso => fmtD(iso, {weekday: 'short', month: 'short', day: 'numeric'}) + ': ' + S.att[iso].notes);
@@ -2546,7 +2553,7 @@ renderApp = function () {
 };
 Object.assign(ACT, {
   svcTab(d) { S.svcTab = d.v; renderApp(); scrollTo(0, 0); },
-  svcWk(d) { const all = attSundays(); const i = all.indexOf(S.svcWeek) + (+d.v); if (all[i]) S.svcWeek = all[i]; rerender(); },
+  svcWk(d) { const all = attWeeks(); const i = all.indexOf(S.svcWeek) + (+d.v); if (all[i]) S.svcWeek = all[i]; rerender(); },
   svcPrint() { window.print(); }
 });
 
